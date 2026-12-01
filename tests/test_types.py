@@ -94,6 +94,22 @@ class TestCreateJobRequest:
         assert dump["resources"]["gpu"] == {"vram": "24Gi"}
         assert "name" not in dump
 
+    def test_timeout_duration_string(self) -> None:
+        # Change 119: `timeout` is a Kubernetes-style duration string sent
+        # verbatim on the wire; omitted stays absent (unlimited, T-2).
+        bounded = CreateJobRequest(image="i", timeout="1h30m")
+        assert bounded.model_dump(by_alias=True, exclude_none=True)["timeout"] == "1h30m"
+        assert (
+            "timeout"
+            not in CreateJobRequest(image="i").model_dump(by_alias=True, exclude_none=True)
+        )
+
+    def test_job_definition_timeout_inherited_by_spawns(self) -> None:
+        # Change 119 T-4: the cronjob template carries `timeout`; every spawn
+        # inherits it.
+        template = JobDefinition(image="i", timeout="90s")
+        assert template.model_dump(by_alias=True, exclude_none=True)["timeout"] == "90s"
+
     def test_cpu_accepts_fractional_api_values(self) -> None:
         # API stores resources as JSON map[string]any — fractional cpu (0.5) is
         # valid on both the request and response side (change 073 item 21).

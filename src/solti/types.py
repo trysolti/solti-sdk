@@ -114,6 +114,13 @@ class CreateJobRequest(BaseModel):
     region: str | list[str] | None = None
     #: Container retries inside the VM (wire `maxRetries`).
     max_retries: int | None = Field(None, alias="maxRetries")
+    #: Runtime bound as a Kubernetes-style duration string (change 119: e.g.
+    #: `"90s"`, `"45m"`, `"1h30m"`; wire `timeout`). Enforced by the VM's
+    #: task-manager from container start: at expiry SIGTERM, ~30 s grace, then
+    #: SIGKILL; the job finishes `failed` with the "Runtime timeout exceeded"
+    #: marker. Omitted = unlimited. Invalid or non-positive strings are
+    #: rejected `422`; mutually exclusive with `timeoutSeconds`.
+    timeout: str | None = None
     #: Optional scheduled start (change 090): the job stays `queued` (no VM,
     #: no cost) until the instant passes, then provisions normally; cancel
     #: works while waiting. Accepts a timezone-aware `datetime` or an RFC 3339
@@ -149,6 +156,9 @@ class JobDefinition(BaseModel):
     cloud: CloudProvider | list[CloudProvider] | None = None
     region: str | list[str] | None = None
     max_retries: int | None = Field(None, alias="maxRetries")
+    #: Runtime bound as a Kubernetes-style duration string (change 119; wire
+    #: `timeout`) — every cronjob spawn inherits it (T-4). Omitted = unlimited.
+    timeout: str | None = None
     labels: dict[str, str] | None = None
     tags: list[str] | None = None
 

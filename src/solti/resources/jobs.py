@@ -133,6 +133,7 @@ class JobsResource:
         cloud: Any | None = None,
         region: str | list[str] | None = None,
         max_retries: int | None = None,
+        timeout: str | None = None,
         run_after: datetime | str | None = None,
         labels: dict[str, str] | None = None,
         tags: list[str] | None = None,
@@ -143,6 +144,13 @@ class JobsResource:
         (`"24Gi"` for `{"vram": "24Gi"}`) is passed through to the API.
 
         Args:
+            timeout: Optional runtime bound (change 119) as a Kubernetes-style
+                duration string — `"90s"`, `"45m"`, `"1h30m"`. Enforced by the
+                VM's task-manager from container start (queued/booting time is
+                not consumed): at expiry the container gets SIGTERM, ~30 s
+                grace, then SIGKILL, and the job finishes `failed` with the
+                "Runtime timeout exceeded" marker. Omitted = unlimited.
+                Invalid or non-positive strings are rejected `422`.
             run_after: Optional scheduled start (change 090): the job is
                 submitted immediately but stays `queued` — not provisioned,
                 zero cost — until the instant passes, then runs normally;
@@ -167,6 +175,7 @@ class JobsResource:
             cloud=cloud,
             region=region,
             max_retries=max_retries,
+            timeout=timeout,
             run_after=run_after,
             labels=labels,
             tags=tags,
