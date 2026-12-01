@@ -37,6 +37,10 @@ CloudProvider = Literal["aws", "gcp", "azure"]
 #: Connection integration types (cli `solti connection create --type`).
 ConnectionType = Literal["aws", "gcp", "azure", "r2", "github"]
 
+#: Platform discriminator on resource-discovery rows (api `surfaces/resources`
+#: `ResourcePlatform`; adds `docker` registry alongside the connection types).
+ResourcePlatform = Literal["aws", "gcp", "azure", "r2", "github", "docker"]
+
 #: Key roles (api `keys/models.py`: `Role = Literal[...]`).
 KeyRole = Literal["admin", "developer", "viewer"]
 

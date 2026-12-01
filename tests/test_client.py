@@ -7,7 +7,15 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from conftest import json_response
-from solti import DEFAULT_API_URL, PREVIEW_API_URL, SoltiClient, exceptions
+from solti import (
+    DEFAULT_API_URL,
+    PREVIEW_API_URL,
+    RepositoryResource,
+    SoltiClient,
+    StorageResource,
+    VMPoolResource,
+    exceptions,
+)
 
 
 class TestConstruction:
@@ -441,6 +449,104 @@ class TestWorkflows:
             client.workflows.cancel("wf-1")
         assert excinfo.value.status == 409
         assert "already terminal" in str(excinfo.value)
+
+
+class TestResourcesDiscovery:
+    """Cloud resource discovery (api spec §3.5) — `client.resources.*`."""
+
+    def test_list_storages_unwraps_envelope_and_parses_rows(
+        self, mock_api, client: SoltiClient
+    ) -> None:
+        mock_api.respond_with(
+            lambda req: json_response(
+                payload={
+                    "storages": [
+                        {
+                            "type": "storage",
+                            "id": "aws:ml-training-artifacts",
+                            "name": "ml-training-artifacts",
+                            "connection_id": "conn-1",
+                            "connection_type": "aws",
+                            "platform": "aws",
+                            "provider_scope": "123456789012",
+                            "metadata": {"region": "us-east-1"},
+                        },
+                        {
+                            "type": "storage",
+                            "id": "r2:backup-bucket",
+                            "name": "backup-bucket",
+                            "connection_id": "conn-2",
+                            "connection_type": "r2",
+                            "platform": "r2",
+                            "metadata": {},
+                        },
+                    ]
+                }
+            )
+        )
+        storages = client.resources.list_storages()
+        request = mock_api.calls(method="GET", path="/1/resources/storages")[0]
+        assert "connection_id" not in request.query  # filter absent when unset
+        assert [s.id for s in storages] == ["aws:ml-training-artifacts", "r2:backup-bucket"]
+        assert all(isinstance(s, StorageResource) for s in storages)
+        assert storages[0].metadata == {"region": "us-east-1"}
+        # Provider-specific extras survive parsing (`extra="allow"`).
+        assert storages[0].model_extra["provider_scope"] == "123456789012"
+
+    def test_list_repositories_and_connection_id_filter(
+        self, mock_api, client: SoltiClient
+    ) -> None:
+        mock_api.respond_with(
+            lambda req: json_response(
+                payload={
+                    "repositories": [
+                        {
+                            "type": "repository",
+                            "id": "ecr:ml-images/train",
+                            "name": "ml-images/train",
+                            "connection_id": "conn-1",
+                            "connection_type": "aws",
+                            "platform": "aws",
+                            "metadata": {
+                                "repository_uri": (
+                                    "123456789012.dkr.ecr.us-east-1.amazonaws.com/ml-images/train"
+                                )
+                            },
+                        }
+                    ]
+                }
+            )
+        )
+        repos = client.resources.list_repositories(connection_id="conn-1")
+        request = mock_api.calls(method="GET", path="/1/resources/repositories")[0]
+        assert request.query == {"connection_id": ["conn-1"]}
+        assert [isinstance(r, RepositoryResource) and r.type == "repository" for r in repos] == [
+            True
+        ]
+
+    def test_list_vm_pools_envelope_key_is_virtual_machine_pools(
+        self, mock_api, client: SoltiClient
+    ) -> None:
+        mock_api.respond_with(
+            lambda req: json_response(
+                payload={
+                    "virtual_machine_pools": [
+                        {
+                            "type": "vm-pool",
+                            "id": "platform:serverless-pool",
+                            "name": "Solti Serverless Pool",
+                            "connection_id": "",
+                            "connection_type": "aws",
+                            "platform": "aws",
+                            "metadata": {"regions": ["us-east-1"]},
+                        }
+                    ]
+                }
+            )
+        )
+        pools = client.resources.list_vm_pools()
+        assert mock_api.calls(method="GET")[0].path == "/1/resources/virtual-machine-pools"
+        assert [isinstance(p, VMPoolResource) and p.type == "vm-pool" for p in pools] == [True]
 
 
 class TestConnectionsCronjobsKeys:

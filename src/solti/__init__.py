@@ -16,6 +16,7 @@ from .resources.connections import Connection
 from .resources.cronjobs import Cronjob
 from .resources.jobs import Job
 from .resources.keys import CreateKeyResponse, Key
+from .resources.resources import RepositoryResource, StorageResource, VMPoolResource
 from .resources.workflows import Workflow, WorkflowNode
 from .types import (
     AwsCredentials,
@@ -44,7 +45,7 @@ from .types import (
     WorkloadStatus,
 )
 
-__version__ = "0.1.1"
+__version__ = "0.3.1"
 
 __all__ = [
     "DEFAULT_API_URL",
@@ -58,6 +59,10 @@ __all__ = [
     "CreateKeyResponse",
     "Workflow",
     "WorkflowNode",
+    # Resource discovery (api spec §3.5)
+    "StorageResource",
+    "RepositoryResource",
+    "VMPoolResource",
     # Request models
     "CreateJobRequest",
     "JobDefinition",
@@ -83,6 +88,7 @@ __all__ = [
     "WorkflowStatus",
     "CloudProvider",
     "ConnectionType",
+    "ResourcePlatform",
     "KeyRole",
     "MacroRegion",
     # Exceptions

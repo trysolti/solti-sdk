@@ -23,6 +23,9 @@ from solti import (
     Key,
     PatchCronjobRequest,
     R2Credentials,
+    RepositoryResource,
+    StorageResource,
+    VMPoolResource,
     VolumeMount,
     Workflow,
     WorkflowNode,
@@ -32,6 +35,7 @@ from solti.types import (
     ConnectionType,
     KeyRole,
     MacroRegion,
+    ResourcePlatform,
     TerminalStatus,
     VmStatus,
     WorkflowStatus,
@@ -327,6 +331,48 @@ class TestWorkflowModels:
     def test_workflow_unknown_api_fields_are_preserved(self) -> None:
         workflow = Workflow.model_validate({"id": "wf-1", "brand_new_field": {"a": 1}})
         assert workflow.brand_new_field == {"a": 1}  # type: ignore[attr-defined]
+
+
+class TestResourceModels:
+    """Resource-discovery rows (api spec §3.5, `surfaces/resources/models.py`)."""
+
+    def test_resource_platform_union_members_are_exact_wire_values(self) -> None:
+        assert set(ResourcePlatform.__args__) == {  # type: ignore[attr-defined]
+            "aws", "gcp", "azure", "r2", "github", "docker",
+        }
+
+    def test_resource_literal_rejects_unknown_values(self) -> None:
+        with pytest.raises(ValidationError):
+            StorageResource.model_validate(
+                {
+                    "type": "storage", "id": "s3:bucket", "name": "bucket",
+                    "connection_id": "c1", "connection_type": "s3-compatible",
+                    "platform": "aws",
+                }
+            )
+        with pytest.raises(ValidationError):
+            VMPoolResource.model_validate(
+                {
+                    "type": "vm-pool", "id": "aws:account:1", "name": "pool",
+                    "connection_id": "c1", "connection_type": "aws",
+                    "platform": "onprem",
+                }
+            )
+
+    def test_discriminated_rows_keep_type_and_preserve_unknown_fields(self) -> None:
+        row = {
+            "type": "storage", "id": "aws:bucket", "name": "bucket",
+            "connection_id": "c1", "connection_type": "aws", "platform": "aws",
+            "provider_scope": "123456789012",
+        }
+        storage = StorageResource.model_validate(row)
+        assert storage.type == "storage"
+        assert storage.metadata == {}
+        assert storage.model_extra["provider_scope"] == "123456789012"
+        repo = RepositoryResource.model_validate({**row, "type": "repository"})
+        assert repo.type == "repository"
+        pool = VMPoolResource.model_validate({**row, "type": "vm-pool"})
+        assert pool.type == "vm-pool"
 
 
 class TestConnectionModels:
