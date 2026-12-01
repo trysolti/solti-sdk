@@ -548,6 +548,37 @@ class TestResourcesDiscovery:
         assert mock_api.calls(method="GET")[0].path == "/1/resources/virtual-machine-pools"
         assert [isinstance(p, VMPoolResource) and p.type == "vm-pool" for p in pools] == [True]
 
+    def test_list_vm_pools_tolerates_legacy_rows_without_discriminator(
+        self, mock_api, client: SoltiClient
+    ) -> None:
+        """Older API revisions (preview vm-pools) return rows without the
+        `type`/`id`/`connection_id` uniform fields — the endpoint's kind fills
+        `type` and legacy extras stay verbatim."""
+        mock_api.respond_with(
+            lambda req: json_response(
+                payload={
+                    "virtual_machine_pools": [
+                        {
+                            "provider": "aws",
+                            "providerScope": "platform",
+                            "name": "Solti Managed Compute (AWS)",
+                            "regions": ["us-east-1", "us-west-2"],
+                            "maxConcurrentVms": 2,
+                        }
+                    ]
+                }
+            )
+        )
+        pools = client.resources.list_vm_pools()
+        assert len(pools) == 1
+        pool = pools[0]
+        assert pool.type == "vm-pool"  # filled from the endpoint's kind
+        assert pool.name == "Solti Managed Compute (AWS)"
+        assert pool.id is None and pool.connection_id is None
+        assert pool.metadata == {}
+        assert pool.model_extra["provider"] == "aws"
+        assert pool.model_extra["maxConcurrentVms"] == 2
+
 
 class TestConnectionsCronjobsKeys:
     def test_connections_crud(self, mock_api, client: SoltiClient) -> None:

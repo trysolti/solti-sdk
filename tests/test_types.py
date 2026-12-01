@@ -374,6 +374,17 @@ class TestResourceModels:
         pool = VMPoolResource.model_validate({**row, "type": "vm-pool"})
         assert pool.type == "vm-pool"
 
+    def test_legacy_row_without_type_fills_endpoint_kind_and_keeps_optional_fields_none(
+        self) -> None:
+        """Preview vm-pools rows (pre-uniform shape) parse without raising."""
+        pool = VMPoolResource.model_validate(
+            {"provider": "gcp", "providerScope": "platform", "name": "Solti Managed Compute (GCP)",
+             "regions": [], "maxConcurrentVms": 12}
+        )
+        assert pool.type == "vm-pool"
+        assert pool.id is None and pool.connection_type is None
+        assert pool.model_extra["providerScope"] == "platform"
+
 
 class TestConnectionModels:
     def test_provider_credential_models(self) -> None:

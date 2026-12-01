@@ -3,19 +3,25 @@
 
 Partial-failure semantics: a failing connection (invalid credentials,
 permission denied) is skipped without failing the request. Every resource
-row shares the same shape and is discriminated by its `type` wire value
-(`storage` | `repository` | `vm-pool`); provider-specific extras (e.g.
-`provider_scope`) are preserved verbatim via `extra="allow"`.
+row shares the same shape, discriminated by its `type` wire value
+(`storage` | `repository` | `vm-pool`); when a row omits `type` (older API
+revisions, e.g. preview's legacy vm-pool shape) the endpoint's own kind
+fills it. Fields the current contract requires but a legacy row lacks stay
+`None`, and provider-specific extras (e.g. `provider_scope`, legacy
+`provider` / `regions` / `maxConcurrentVms`) are preserved verbatim via
+`extra="allow"`.
 """
 
 from __future__ import annotations
 
-from typing import Annotated, Any, Literal
+from typing import Any, Literal, TypeVar
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
+from pydantic import BaseModel, ConfigDict, Field
 
 from .._client import SoltiClient
 from ..types import ResourcePlatform
+
+_ModelT = TypeVar("_ModelT", bound=BaseModel)
 
 
 class StorageResource(BaseModel):
@@ -24,11 +30,11 @@ class StorageResource(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     type: Literal["storage"] = "storage"
-    id: str
-    name: str
-    connection_id: str
-    connection_type: ResourcePlatform
-    platform: ResourcePlatform
+    id: str | None = None
+    name: str | None = None
+    connection_id: str | None = None
+    connection_type: ResourcePlatform | None = None
+    platform: ResourcePlatform | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -39,11 +45,11 @@ class RepositoryResource(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     type: Literal["repository"] = "repository"
-    id: str
-    name: str
-    connection_id: str
-    connection_type: ResourcePlatform
-    platform: ResourcePlatform
+    id: str | None = None
+    name: str | None = None
+    connection_id: str | None = None
+    connection_type: ResourcePlatform | None = None
+    platform: ResourcePlatform | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -54,37 +60,29 @@ class VMPoolResource(BaseModel):
     model_config = ConfigDict(extra="allow")
 
     type: Literal["vm-pool"] = "vm-pool"
-    id: str
-    name: str
-    connection_id: str
-    connection_type: ResourcePlatform
-    platform: ResourcePlatform
+    id: str | None = None
+    name: str | None = None
+    connection_id: str | None = None
+    connection_type: ResourcePlatform | None = None
+    platform: ResourcePlatform | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
-
-
-#: A discovered resource row — discriminated on the `type` wire value.
-Resource = Annotated[
-    StorageResource | RepositoryResource | VMPoolResource,
-    Field(discriminator="type"),
-]
-
-_RESOURCE_ADAPTER = TypeAdapter(Resource)
-
-# The envelope key differs per endpoint (`storages` / `repositories` /
-# `virtual_machine_pools`); decoded generically like the Go SDK.
-_ENVELOPE_KEYS = ("storages", "repositories", "virtual_machine_pools")
 
 
 class ResourcesResource:
     """`/1/resources` — discover cloud resources across the project's
     connections (viewer role or higher)."""
 
+    # The response envelope key differs per endpoint (`storages` /
+    # `repositories` / `virtual_machine_pools`); decoded generically like
+    # the Go SDK.
+    _ENVELOPE_KEYS = ("storages", "repositories", "virtual_machine_pools")
+
     def __init__(self, client: SoltiClient) -> None:
         self._client = client
 
     def _list(
-        self, path: str, *, connection_id: str | None = None
-    ) -> list[StorageResource | RepositoryResource | VMPoolResource]:
+        self, path: str, model: type[_ModelT], *, connection_id: str | None = None
+    ) -> list[_ModelT]:
         payload = self._client.request(
             f"resources/{path}", params={"connection_id": connection_id}
         )
@@ -92,11 +90,11 @@ class ResourcesResource:
             items = payload
         elif isinstance(payload, dict):
             items = next(
-                (payload[key] for key in _ENVELOPE_KEYS if key in payload), []
+                (payload[key] for key in self._ENVELOPE_KEYS if key in payload), []
             )
         else:
             items = []
-        return [_RESOURCE_ADAPTER.validate_python(item) for item in (items or [])]
+        return [model.model_validate(item) for item in (items or [])]
 
     def list_storages(
         self, *, connection_id: str | None = None
@@ -106,8 +104,7 @@ class ResourcesResource:
         Args:
             connection_id: Filter to a single connection when given.
         """
-        items = self._list("storages", connection_id=connection_id)
-        return [item for item in items if isinstance(item, StorageResource)]
+        return self._list("storages", StorageResource, connection_id=connection_id)
 
     def list_repositories(
         self, *, connection_id: str | None = None
@@ -117,8 +114,7 @@ class ResourcesResource:
         Args:
             connection_id: Filter to a single connection when given.
         """
-        items = self._list("repositories", connection_id=connection_id)
-        return [item for item in items if isinstance(item, RepositoryResource)]
+        return self._list("repositories", RepositoryResource, connection_id=connection_id)
 
     def list_vm_pools(
         self, *, connection_id: str | None = None
@@ -129,5 +125,6 @@ class ResourcesResource:
         Args:
             connection_id: Filter to a single connection when given.
         """
-        items = self._list("virtual-machine-pools", connection_id=connection_id)
-        return [item for item in items if isinstance(item, VMPoolResource)]
+        return self._list(
+            "virtual-machine-pools", VMPoolResource, connection_id=connection_id
+        )
